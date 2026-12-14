@@ -243,6 +243,76 @@ h3 {
   min-height: 82px;
 }
 
+.stat-button {
+  width: 100%;
+  border: 1px solid var(--border);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.stat-button:hover,.stat-button.is-active {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 2px #ff941f25;
+}
+
+.stat-button:focus-visible {
+  outline: 3px solid #ff941f70;
+  outline-offset: 2px;
+}
+
+.dashboard-details {
+  margin-bottom: 17px;
+  padding: 15px;
+  min-width: 0;
+}
+
+.dashboard-details-heading,.dashboard-details-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+
+.dashboard-details-heading {
+  margin-bottom: 12px;
+}
+
+.dashboard-details-heading p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dashboard-details-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.dashboard-details-actions .button {
+  text-decoration: none;
+}
+
+.dashboard-details-search {
+  max-width: 390px;
+  margin-bottom: 8px;
+}
+
+.dashboard-expense-total {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 15px;
+  background: #fff8ef;
+  font-size: 13px;
+}
+
+.dashboard-expense-total strong {
+  color: #7b4000;
+}
+
 .stat strong {
   display: block;
   font-size: clamp(16px,1.6vw,22px);
@@ -545,6 +615,11 @@ tbody tr:hover {
   color: #2550a1;
 }
 
+.badge-sub-admin {
+  background: #fff0df;
+  color: #874700;
+}
+
 .badge-overdue,.badge-inactive {
   background: #fde9e9;
   color: #9f242b;
@@ -803,6 +878,17 @@ tbody tr:hover {
   }
   .chart-grid,.document-grid {
     grid-template-columns: 1fr;
+  }
+  .dashboard-details-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .dashboard-details-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .dashboard-details-actions .button {
+    flex: 1 1 auto;
   }
   .login {
     grid-template-columns: 1fr;

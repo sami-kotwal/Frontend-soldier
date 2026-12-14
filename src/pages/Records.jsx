@@ -40,6 +40,7 @@ export default function Records({ type }) {
   const { user } = useAuth()
   const config = definitions[type]
   const admin = user.role === 'Admin'
+  const subAdmin = user.role === 'Sub Admin'
   const [filters, setFilters] = useState(() => initialFilters(type))
   const [followCurrent, setFollowCurrent] = useState(true)
   const [period, setPeriod] = useState(() => initialFilters(type))
@@ -53,8 +54,10 @@ export default function Records({ type }) {
   const search = queryString(effectiveFilters)
   const list = useApiData(base + '?' + queryString({ ...effectiveFilters, page, limit: pageSize }), revision)
   const generatorList = useApiData(type === 'expenses' ? '/generators/options' : null)
+  const userOptions = useApiData(admin && config.pdf ? '/users/options' : null)
   const generators = generatorList.data?.rows || []
   const filterGenerators = [...generators, ...(generatorList.data?.archived || [])]
+  const owners = userOptions.data?.rows || []
   const close = () => { setDialog(null); setFault('') }
   useEffect(() => {
     if (type !== 'expenses' || !followCurrent) return
@@ -109,16 +112,23 @@ export default function Records({ type }) {
     finally { setBusy(false) }
   }
   const columns = [{ label: '#', render: (row, index) => index + 1 }, ...columnsByType[type]]
-  if (admin && config.pdf) columns.push({ label: 'Created by', key: 'creatorName' })
+  if (admin && config.pdf) columns.push(
+    { label: 'Created by', key: 'creatorName' },
+    { label: 'Created', render: row => localDate(row.createdAt) },
+    { label: 'Last updated by', key: 'updatedByName' },
+    { label: 'Updated', render: row => localDate(row.updatedAt) },
+  )
   if (admin || config.pdf) columns.push({ label: 'Action', render: row => <div className="row-actions">
     {config.pdf && <button className="button icon" title="View PDF" aria-label={'View ' + row.number} onClick={() => setDialog({ kind: 'pdf', row })}><Eye size={16} /></button>}
-    {admin && (type !== 'users' || row.role === 'Staff') && <>
+    {admin && type === 'users' && row.role !== 'Admin' && <>
+      <button className="button icon" title="Edit" aria-label={'Edit ' + row.name} onClick={() => setDialog({ kind: 'form', row })}><Pencil size={15} /></button>
+      <button className="button compact" onClick={() => setDialog({ kind: 'reset', row })}>Reset password</button>
+      <button className="button compact" onClick={() => setDialog({ kind: 'toggle', row })}>{row.active ? 'Deactivate' : 'Activate'}</button>
+    </>}
+    {(admin && type !== 'users' || subAdmin && config.pdf) && <>
       <button className="button icon" title="Edit" aria-label={'Edit ' + (row.name || row.number || row.item)} onClick={() => setDialog({ kind: 'form', row })}><Pencil size={15} /></button>
-      {type === 'users' ? <>
-        <button className="button compact" onClick={() => setDialog({ kind: 'reset', row })}>Reset password</button>
-        <button className="button compact" onClick={() => setDialog({ kind: 'toggle', row })}>{row.active ? 'Deactivate' : 'Activate'}</button>
-      </> : <button className="button icon delete" title={type === 'generators' ? 'Archive' : 'Delete'}
-        aria-label={(type === 'generators' ? 'Archive ' : 'Delete ') + (row.name || row.number || row.item)} onClick={() => setDialog({ kind: 'remove', row })}><Trash2 size={15} /></button>}
+      <button className="button icon delete" title={type === 'generators' ? 'Archive' : 'Delete'}
+        aria-label={(type === 'generators' ? 'Archive ' : 'Delete ') + (row.name || row.number || row.item)} onClick={() => setDialog({ kind: 'remove', row })}><Trash2 size={15} /></button>
     </>}
   </div> })
   const confirmTitle = dialog?.kind === 'toggle' ? (dialog.row.active ? 'Deactivate account' : 'Activate account') : type === 'generators' ? 'Archive generator' : 'Delete ' + config.singular
@@ -140,9 +150,13 @@ export default function Records({ type }) {
         </>}
         {type === 'users' && <SelectDropdown label="Account status" placeholder="All accounts" options={[{ value: 'true', label: 'Active' }, { value: 'false', label: 'Inactive' }]}
           value={effectiveFilters.active || ''} onChange={event => change('active', event.target.value)} />}
+        {admin && config.pdf && <SelectDropdown label="Created by" placeholder="All users"
+          options={owners.map(row => ({ value: row._id, label: row.name + ' (' + row.role + ')' }))}
+          value={effectiveFilters.createdBy || ''} onChange={event => change('createdBy', event.target.value)} />}
         {Object.values(effectiveFilters).some(Boolean) && <button className="button quiet" onClick={resetFilters}>Reset filters</button>}
       </FilterBar>
       {generatorList.error && <p className="notice error" role="alert">{generatorList.error}</p>}
+      {userOptions.error && <p className="notice error" role="alert">{userOptions.error}</p>}
       {type === 'expenses' && <div className="expense-strip">
         <div>Filtered total <strong>{list.data ? money(list.data.total) : '—'}</strong></div>
         {admin && <div className="button-row">

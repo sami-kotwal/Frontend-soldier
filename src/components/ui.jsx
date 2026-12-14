@@ -8,10 +8,15 @@ export function EmptyState({ children = 'No matching records.' }) {
   return <div className="empty"><Inbox size={26} />{children}</div>
 }
 export function StatusBadge({ value }) {
-  return <span className={'badge badge-' + String(value).toLowerCase()}>{value}</span>
+  const status = String(value).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '')
+  return <span className={'badge badge-' + status}>{value}</span>
 }
-export function StatCard({ label, value, icon: Icon }) {
-  return <article className="stat card"><div className="stat-icon"><Icon size={19} /></div><div><strong>{value}</strong><p>{label}</p></div></article>
+export function StatCard({ label, value, icon: Icon, onClick, active = false }) {
+  const className = 'stat card' + (onClick ? ' stat-button' : '') + (active ? ' is-active' : '')
+  const content = <><div className="stat-icon"><Icon size={19} /></div><div><strong>{value}</strong><p>{label}</p></div></>
+  return onClick
+    ? <button type="button" className={className} onClick={onClick} aria-pressed={active}>{content}</button>
+    : <article className={className}>{content}</article>
 }
 export function DataTable({ columns, rows, start = 0 }) {
   if (!rows.length) return <EmptyState />

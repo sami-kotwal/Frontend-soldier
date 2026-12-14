@@ -3,6 +3,7 @@ export const kva = [25, 60, 90, 100, 125, 150, 200, 250, 300, 350].map(value => 
 export const generatorStatuses = ['Monthly', 'Maintenance', 'Daily']
 export const payments = ['Paid', 'Unpaid', 'Overdue']
 const statuses = [{ value: 'true', label: 'Active' }, { value: 'false', label: 'Inactive' }]
+const accountRoles = ['Staff', 'Sub Admin']
 const field = (key, label, props = {}) => ({ key, label, required: true, maxLength: 160, ...props })
 const amount = (key, label, required = true) => field(key, label + ' (Rs.)', { type: 'number', min: 0, max: 999999999, step: .01, required })
 const docFields = [field('date','Date', { type: 'date' }), field('client','Client name')]
@@ -38,10 +39,11 @@ export const definitions = {
     ],
   },
   users: {
-    title: 'User Management', singular: 'staff account', description: 'Manage staff access and reset passwords.',
-    search: 'Search by name or email', button: 'Create staff account', fields: [
+    title: 'User Management', singular: 'account', description: 'Manage staff and Sub Admin access.',
+    search: 'Search by name or email', button: 'Create account', fields: [
       field('name','Full name'), field('email','Email address', { type: 'email', maxLength: 254 }),
       field('password','Password', { type: 'password', minLength: 12, maxLength: 72, autoComplete: 'new-password', createOnly: true }),
+      field('role','Account role', { options: accountRoles }),
       field('active','Account status', { options: statuses, boolean: true }),
     ],
   },
@@ -50,7 +52,7 @@ const defaults = {
   generators: { kva: '', status: 'Monthly' }, expenses: { generator: '' },
   bills: { status: 'Unpaid' },
   agreements: { usage: 'Standby', transportDrop: 0, transportReturn: 0 },
-  users: { active: true },
+  users: { active: true, role: 'Staff' },
 }
 export function initialForm(type, row) {
   if (type === 'bills') {
