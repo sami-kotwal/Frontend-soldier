@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Download, ImageDown, Minus, Plus, Printer, Share2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { FormInput, LoadingSpinner, Modal, SelectDropdown } from './ui'
@@ -6,84 +6,141 @@ import api from '../services/api'
 import { billFormPayload, definitions, formPayload, initialForm } from '../utils/definitions'
 import { downloadBlob, errorMessage, money } from '../utils/format'
 
+const amountCents = value => Math.round(((Number(value) || 0) + Number.EPSILON) * 100)
+
 export function PDFPreview({ url, payload, filename, tools = false }) {
   const [result, setResult] = useState(null)
   const resultRef = useRef(null)
+  const canvasRef = useRef(null)
+  const pagesRef = useRef(null)
+  const latestKeyRef = useRef('')
   const [pageSelection, setPageSelection] = useState({ key: '', value: 1 })
   const [zoom, setZoom] = useState(1)
   const [retry, setRetry] = useState(0)
-  const [imageTask, setImageTask] = useState({ key: '', busy: false })
-  const [imageFailure, setImageFailure] = useState({ key: '', message: '' })
+  const [renderRevision, setRenderRevision] = useState(0)
+  const [containerWidth, setContainerWidth] = useState(0)
+  const [renderState, setRenderState] = useState({ key: '', busy: false, error: '' })
+  const [imageBusy, setImageBusy] = useState(false)
+  const [imageFailure, setImageFailure] = useState('')
   const [previewFailure, setPreviewFailure] = useState({ key: '', message: '' })
   const documentKey = url + '\u0000' + (payload || '')
   const documentPage = pageSelection.key === documentKey ? pageSelection.value : 1
-  const updateResult = useCallback(next => {
-    const previous = resultRef.current
-    if (previous?.objectUrl && previous.objectUrl !== next.objectUrl) {
-      setTimeout(() => URL.revokeObjectURL(previous.objectUrl), 1000)
-    }
-    resultRef.current = next
-    setResult(next)
-  }, [])
+  const displayResult = result?.key === documentKey ? result : null
+  const previewError = previewFailure.key === documentKey ? previewFailure.message : ''
+  const pageRenderKey = [documentKey, documentPage, zoom, containerWidth, renderRevision].join('\u0001')
+  const renderError = renderState.key === pageRenderKey ? renderState.error : ''
+  const rendered = renderState.key === pageRenderKey && !renderState.busy && !renderError
+  const safeFilename = Array.from(String(filename || 'document'))
+    .filter(character => character.codePointAt(0) >= 32 && character.codePointAt(0) !== 127 && !/[<>:"/\\|?*]/.test(character))
+    .join('') || 'document'
+
+  useEffect(() => { latestKeyRef.current = documentKey }, [documentKey])
+
   useEffect(() => {
     const controller = new AbortController()
     let loadingTask
-    let previewUrl
     const timer = setTimeout(async () => {
       try {
         const options = { responseType: 'blob', signal: controller.signal }
         const { data } = payload ? await api.post(url, JSON.parse(payload), options) : await api.get(url, options)
-        if (!controller.signal.aborted) {
-          previewUrl = URL.createObjectURL(data)
-          updateResult({ key: documentKey, url, blob: data, objectUrl: previewUrl, fallbackUrl: previewUrl, pages: 1 })
-          setPreviewFailure({ key: documentKey, message: '' })
-          const [pdfjs, worker] = await Promise.all([
-            import('pdfjs-dist'),
-            import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-          ])
-          if (controller.signal.aborted) return
-          pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-          const pdfData = new Uint8Array(await data.arrayBuffer())
-          if (controller.signal.aborted) return
-          loadingTask = pdfjs.getDocument({ data: pdfData, useSystemFonts: true })
-          const documentProxy = await loadingTask.promise
-          if (!controller.signal.aborted) {
-            updateResult({ key: documentKey, url, blob: data, pdf: documentProxy, pages: documentProxy.numPages, objectUrl: previewUrl, fallbackUrl: previewUrl })
-          }
-        }
+        if (controller.signal.aborted) return
+        const [pdfjs, worker] = await Promise.all([
+          import('pdfjs-dist'),
+          import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+        ])
+        if (controller.signal.aborted) return
+        pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+        const pdfData = new Uint8Array(await data.arrayBuffer())
+        if (controller.signal.aborted) return
+        const standardFontDataUrl = new URL(`${import.meta.env.BASE_URL}pdfjs-standard-fonts/`, window.location.href).href
+        loadingTask = pdfjs.getDocument({ data: pdfData, standardFontDataUrl, useSystemFonts: false })
+        const documentProxy = await loadingTask.promise
+        if (controller.signal.aborted || latestKeyRef.current !== documentKey) return
+        const next = { key: documentKey, blob: data, pdf: documentProxy, pages: documentProxy.numPages }
+        resultRef.current = next
+        setResult(next)
+        setPreviewFailure({ key: documentKey, message: '' })
+        setImageFailure('')
       } catch (error) {
         if (!controller.signal.aborted) {
-          const message = errorMessage(error)
-          if (previewUrl && resultRef.current?.objectUrl === previewUrl) {
-            updateResult({ ...resultRef.current, error: message })
-          } else {
-            setPreviewFailure({ key: documentKey, message })
-          }
+          setPreviewFailure({ key: documentKey, message: errorMessage(error) })
         }
       }
-    }, payload ? 420 : 0)
+    }, payload ? 380 : 0)
     return () => {
       clearTimeout(timer)
       controller.abort()
-      if (loadingTask) loadingTask.destroy().catch(() => {})
+      if (loadingTask) Promise.resolve(loadingTask.destroy()).catch(() => {})
+      if (resultRef.current?.key === documentKey) resultRef.current = null
     }
-  }, [documentKey, url, payload, retry, updateResult])
-  useEffect(() => () => {
-    if (resultRef.current?.objectUrl) URL.revokeObjectURL(resultRef.current.objectUrl)
+  }, [documentKey, url, payload, retry])
+
+  useEffect(() => {
+    const node = pagesRef.current
+    if (!node) return undefined
+    const measure = () => setContainerWidth(Math.floor(node.getBoundingClientRect().width))
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
   }, [])
-  const ready = result?.key === documentKey
-  const displayResult = result?.url === url ? result : null
-  const loading = !ready
-  const imageBusy = imageTask.key === documentKey && imageTask.busy
-  const imageReady = ready && Boolean(result.pdf) && !result.error && !imageBusy
-  const imageError = imageFailure.key === documentKey ? imageFailure.message : ''
-  const previewError = previewFailure.key === documentKey ? previewFailure.message : ''
+
+  useEffect(() => {
+    if (!displayResult?.pdf || !containerWidth || !canvasRef.current) return undefined
+    let cancelled = false
+    let renderingTask
+    setRenderState({ key: pageRenderKey, busy: true, error: '' })
+    async function renderPage() {
+      try {
+        const page = await displayResult.pdf.getPage(documentPage)
+        if (cancelled || latestKeyRef.current !== documentKey) return
+        const naturalViewport = page.getViewport({ scale: 1 })
+        const fitScale = Math.max(.1, (containerWidth - 20) / naturalViewport.width)
+        const viewport = page.getViewport({ scale: fitScale * zoom })
+        const outputScale = Math.min(window.devicePixelRatio || 1, 2)
+        const canvas = canvasRef.current
+        if (!canvas) return
+        canvas.width = Math.ceil(viewport.width * outputScale)
+        canvas.height = Math.ceil(viewport.height * outputScale)
+        canvas.style.width = `${viewport.width}px`
+        canvas.style.height = `${viewport.height}px`
+        const context = canvas.getContext('2d', { alpha: false })
+        if (!context) throw new Error('Canvas rendering is not available in this browser.')
+        renderingTask = page.render({
+          canvasContext: context,
+          viewport,
+          transform: outputScale === 1 ? null : [outputScale, 0, 0, outputScale, 0, 0],
+        })
+        await renderingTask.promise
+        if (!cancelled && latestKeyRef.current === documentKey) setRenderState({ key: pageRenderKey, busy: false, error: '' })
+      } catch (error) {
+        if (!cancelled && error?.name !== 'RenderingCancelledException') {
+          setRenderState({ key: pageRenderKey, busy: false, error: errorMessage(error) })
+        }
+      }
+    }
+    renderPage()
+    return () => {
+      cancelled = true
+      if (renderingTask) renderingTask.cancel()
+    }
+  }, [displayResult, documentKey, documentPage, zoom, containerWidth, pageRenderKey, renderRevision])
+
   function retryPreview() {
     setPreviewFailure({ key: documentKey, message: '' })
     setRetry(value => value + 1)
   }
+  function retryRender() {
+    setRenderState({ key: '', busy: true, error: '' })
+    setRenderRevision(value => value + 1)
+  }
   function printPdf() {
-    const objectUrl = URL.createObjectURL(result.blob)
+    if (!displayResult?.blob) return
+    const objectUrl = URL.createObjectURL(displayResult.blob)
     const target = window.open(objectUrl, '_blank')
     if (target) {
       target.opener = null
@@ -94,17 +151,20 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
       toast.error('Allow pop-ups to open the print dialog.')
     }
   }
-  async function pageImage(type = 'image/png') {
-    if (!result?.pdf) throw new Error('Wait for the bill preview to load.')
-    const page = await result.pdf.getPage(documentPage)
+  async function pageImage(type = 'image/png', expectedKey = documentKey, expectedPage = documentPage) {
+    const current = resultRef.current
+    if (!current?.pdf || current.key !== expectedKey) throw new Error('Wait for the latest document preview to load.')
+    const page = await current.pdf.getPage(expectedPage)
     const viewport = page.getViewport({ scale: 2 })
     const canvas = document.createElement('canvas')
     canvas.width = Math.ceil(viewport.width)
     canvas.height = Math.ceil(viewport.height)
     try {
       const context = canvas.getContext('2d', { alpha: false })
-      const rendering = page.render({ canvas, canvasContext: context, viewport })
+      if (!context) throw new Error('Canvas image export is not available in this browser.')
+      const rendering = page.render({ canvasContext: context, viewport })
       await rendering.promise
+      if (latestKeyRef.current !== expectedKey) throw new Error('The document changed while the image was rendering. Please try again.')
       return await new Promise((resolve, reject) => {
         canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not prepare the page image.')), type, type === 'image/jpeg' ? .92 : undefined)
       })
@@ -114,79 +174,85 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
     }
   }
   async function downloadImage(type = 'image/png') {
-    setImageTask({ key: documentKey, busy: true })
-    setImageFailure({ key: documentKey, message: '' })
+    setImageBusy(true)
+    setImageFailure('')
     try {
       const image = await pageImage(type)
-      if (matchMedia('(pointer: coarse)').matches && navigator.share && navigator.canShare) {
-        await shareFile(true, type, image)
-      } else {
-        downloadBlob(image, filename + '-page-' + documentPage + (image.type === 'image/jpeg' ? '.jpg' : '.png'))
-      }
+      if (latestKeyRef.current !== documentKey) throw new Error('The document changed. Please download it again.')
+      downloadBlob(image, `${safeFilename}-page-${documentPage}.${image.type === 'image/jpeg' ? 'jpg' : 'png'}`)
     } catch (error) {
-      setImageFailure({ key: documentKey, message: error.message || 'The page image could not be created.' })
+      setImageFailure(error.message || 'The page image could not be created.')
       toast.error(error.message || 'The page image could not be created.')
-    } finally {
-      setImageTask({ key: documentKey, busy: false })
-    }
+    } finally { setImageBusy(false) }
   }
-  async function shareFile(asImage = false, imageType = 'image/png', preparedImage) {
+  async function shareFile(asImage = false, imageType = 'image/png') {
+    const expectedKey = documentKey
+    const expectedPage = documentPage
+    setImageBusy(true)
     try {
-      const image = asImage ? preparedImage || await pageImage(imageType) : null
-      const blob = image || result.blob
+      const blob = asImage ? await pageImage(imageType, expectedKey, expectedPage) : displayResult?.blob
+      if (!blob) throw new Error('Wait for the latest document preview to load.')
+      if (latestKeyRef.current !== expectedKey) throw new Error('The document changed. Please share it again.')
       const mimeType = blob.type || (asImage ? imageType : 'application/pdf')
       const extension = asImage ? mimeType === 'image/jpeg' ? 'jpg' : 'png' : 'pdf'
-      const file = new File([blob], filename + (asImage ? '-page-' + documentPage : '') + '.' + extension, { type: mimeType })
-      if (navigator.canShare?.({ files: [file] }) && navigator.share) {
-        await navigator.share({ title: filename, files: [file] })
+      const file = new File([blob], `${safeFilename}${asImage ? '-page-' + expectedPage : ''}.${extension}`, { type: mimeType })
+      let canShareFile = false
+      try { canShareFile = Boolean(navigator.share && navigator.canShare?.({ files: [file] })) } catch { /* Use the download fallback. */ }
+      if (canShareFile) {
+        await navigator.share({ title: safeFilename, files: [file] })
       } else {
         downloadBlob(blob, file.name)
-        toast('File downloaded. Use the share menu to save it to Photos.')
+        toast('File downloaded. Use your Gallery or Photos app to share it.')
       }
     } catch (error) {
       if (error.name !== 'AbortError') toast.error(error.message || 'The file could not be shared.')
-    }
+    } finally { setImageBusy(false) }
   }
   return <div className="pdf-area">
-    <div className="panel-heading"><h3>{tools ? 'Saved document' : 'Live PDF preview'}</h3>
+    <div className="panel-heading"><h3>{tools ? 'Saved document' : 'Live preview'}</h3>
       {displayResult?.blob && <div className="button-row preview-actions">
-        <button className="button" disabled={!ready} onClick={() => downloadBlob(displayResult.blob, filename + '.pdf')}><Download size={16} /> PDF</button>
-        <button className="button" disabled={!imageReady} onClick={() => downloadImage('image/png')}><ImageDown size={16} /> PNG</button>
-        <button className="button" disabled={!imageReady} onClick={() => downloadImage('image/jpeg')}><ImageDown size={16} /> JPG</button>
-        <button className="button" disabled={!ready} onClick={() => shareFile(false)}><Share2 size={16} /> Share</button>
-        <button className="button" disabled={!ready} onClick={printPdf}><Printer size={16} /> Print</button>
+        <button className="button" disabled={imageBusy} onClick={() => downloadBlob(displayResult.blob, `${safeFilename}.pdf`)}><Download size={16} /> PDF</button>
+        <button className="button" disabled={!rendered || imageBusy} onClick={() => downloadImage('image/png')}><ImageDown size={16} /> PNG</button>
+        <button className="button" disabled={!rendered || imageBusy} onClick={() => downloadImage('image/jpeg')}><ImageDown size={16} /> JPG</button>
+        <button className="button" disabled={imageBusy} onClick={() => shareFile(false)}><Share2 size={16} /> Share PDF</button>
+        <button className="button" disabled={!rendered || imageBusy} onClick={() => shareFile(true)}><Share2 size={16} /> Share image</button>
+        <button className="button" disabled={imageBusy} onClick={printPdf}><Printer size={16} /> Print</button>
       </div>}
     </div>
-      {displayResult && (displayResult.pages || 1) > 0 && <div className="document-tools">
+    {displayResult && displayResult.pages > 0 && <div className="document-tools">
       <div className="document-page-controls">
         <button className="button icon" aria-label="Previous page" disabled={documentPage <= 1} onClick={() => setPageSelection({ key: documentKey, value: documentPage - 1 })}><ArrowLeft size={16} /></button>
-        <span>Page {documentPage} of {displayResult.pages || 1}</span>
-        <button className="button icon" aria-label="Next page" disabled={!ready || documentPage >= (displayResult.pages || 1)} onClick={() => setPageSelection({ key: documentKey, value: documentPage + 1 })}><ArrowRight size={16} /></button>
-        <button className="button icon" aria-label="Zoom out" disabled={zoom <= .75} onClick={() => setZoom(value => Math.max(.75, value - .25))}><Minus size={16} /></button>
+        <span>Page {documentPage} of {displayResult.pages}</span>
+        <button className="button icon" aria-label="Next page" disabled={documentPage >= displayResult.pages} onClick={() => setPageSelection({ key: documentKey, value: documentPage + 1 })}><ArrowRight size={16} /></button>
+        <button className="button icon" aria-label="Zoom out" disabled={zoom <= .5} onClick={() => setZoom(value => Math.max(.5, value - .25))}><Minus size={16} /></button>
         <span>{Math.round(zoom * 100)}%</span>
         <button className="button icon" aria-label="Zoom in" disabled={zoom >= 2} onClick={() => setZoom(value => Math.min(2, value + .25))}><Plus size={16} /></button>
-        <button className="button" disabled={!imageReady} onClick={() => shareFile(true)}><Share2 size={16} /> Share image</button>
       </div>
-      <div className="document-pages">
-        {displayResult.objectUrl && <iframe title={tools ? 'Saved PDF document' : 'Live PDF preview'} className="document-preview-frame"
-          src={displayResult.objectUrl + '#toolbar=1&view=FitH&page=' + (ready ? documentPage : 1) + '&zoom=' + Math.round(zoom * 100)} />}
-        {imageError && <p className="error" role="alert">{imageError}</p>}
-        {previewError && <p className="error" role="alert">{previewError} <button className="button" onClick={retryPreview}>Retry</button></p>}
+      <div className="document-pages" ref={pagesRef}>
+        <canvas ref={canvasRef} className="document-page-canvas" aria-label={`${tools ? 'Saved' : 'Live'} document page ${documentPage}`} />
+        {!rendered && !renderError && <div className="document-render-status"><LoadingSpinner /></div>}
+        {renderError && <p className="error document-render-status" role="alert">{renderError} <button className="button" onClick={retryRender}>Retry</button></p>}
+        {imageFailure && <p className="error" role="alert">{imageFailure}</p>}
       </div>
     </div>}
-    {!displayResult && loading && <LoadingSpinner />}
-    {ready && result.error && <p className="error" role="alert">PDF image export unavailable. Preview and PDF download still work. <button className="button" onClick={retryPreview}>Retry</button></p>}
+    {!displayResult && !previewError && <LoadingSpinner />}
+    {previewError && <p className="error" role="alert">{previewError} <button className="button" onClick={retryPreview}>Retry</button></p>}
   </div>
 }
 
 export function RecordForm({ type, row, generators, generatorsLoading, generatorError, close, saved }) {
   const config = definitions[type]
   const [form, setForm] = useState(() => initialForm(type, row))
+  const [mobileTab, setMobileTab] = useState('form')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const payload = type === 'bills' ? billFormPayload(form) : formPayload(type, form)
-  const rentalTotal = type === 'bills' ? form.generators.reduce((total, line) => total + (Number(line.amount) || 0), 0) : 0
-  const grandTotal = rentalTotal + Number(form.transport || 0) + Number(form.fuelAmount || 0)
+  const rentalCents = type === 'bills' ? form.generators.reduce((total, line) => total + amountCents(line.amount), 0) : 0
+  const rentalTotal = rentalCents / 100
+  const grandTotalCents = rentalCents + amountCents(form.transport) + amountCents(form.fuelAmount)
+  const grandTotal = grandTotalCents / 100
+  const advanceTotal = amountCents(form.advancePayment) / 100
+  const balance = (grandTotalCents - amountCents(form.advancePayment)) / 100
   const billNumber = row?.number || 'Auto-generated on save'
   const previewPath = '/' + type + (row ? '/' + row._id : '') + '/preview'
   const selectedArchived = row?.generator?.archived ? [row.generator] : []
@@ -205,6 +271,14 @@ export function RecordForm({ type, row, generators, generatorsLoading, generator
   }
   return <Modal title={row ? 'Edit ' + config.singular : config.button} close={close} busy={busy} wide={config.pdf}>
     <div className={config.pdf ? 'modal-content document-grid' : 'modal-content'}>
+      {config.pdf && <div className="mobile-document-tabs" role="tablist" aria-label="Document editor">
+        <button id="fill-form-tab" type="button" role="tab" aria-selected={mobileTab === 'form'} aria-controls="fill-form-panel"
+          className={mobileTab === 'form' ? 'is-active' : ''} onClick={() => setMobileTab('form')}>Fill Form</button>
+        <button id="live-preview-tab" type="button" role="tab" aria-selected={mobileTab === 'preview'} aria-controls="live-preview-panel"
+          className={mobileTab === 'preview' ? 'is-active' : ''} onClick={() => setMobileTab('preview')}>Live Preview</button>
+      </div>}
+      <div id="fill-form-panel" role={config.pdf ? 'tabpanel' : undefined} aria-labelledby={config.pdf ? 'fill-form-tab' : undefined}
+        className={'document-tab-panel document-form-pane' + (mobileTab === 'form' ? ' is-active' : '')}>
       <form onSubmit={submit} className="record-form">
         {config.pdf && <FormInput label={type === 'bills' ? 'Bill number' : 'Agreement number'} value={billNumber} readOnly />}
         {type === 'bills' && <>
@@ -234,8 +308,8 @@ export function RecordForm({ type, row, generators, generatorsLoading, generator
           <div className="bill-totals" aria-live="polite">
             <span>Total rental <strong>{money(rentalTotal)}</strong></span>
             <span>Grand total <strong>{money(grandTotal)}</strong></span>
-            <span>Advance <strong>{money(form.advancePayment)}</strong></span>
-            <span>Balance <strong>{money(grandTotal - Number(form.advancePayment || 0))}</strong></span>
+            <span>Advance <strong>{money(advanceTotal)}</strong></span>
+            <span>Balance <strong>{money(balance)}</strong></span>
           </div>
           <SelectDropdown label="Payment status" options={definitions.bills.fields.find(field => field.key === 'status').options} value={form.status}
             onChange={event => setForm(current => ({ ...current, status: event.target.value }))} />
@@ -257,8 +331,12 @@ export function RecordForm({ type, row, generators, generatorsLoading, generator
         {error && <p className="error" role="alert">{error}</p>}
         <div className="modal-actions"><button className="button" type="button" onClick={close} disabled={busy}>Cancel</button><button className="button primary" disabled={busy || (type === 'expenses' && generatorsLoading)}>{busy ? 'Saving…' : 'Save ' + config.singular}</button></div>
       </form>
-      {config.pdf && <PDFPreview url={previewPath} payload={JSON.stringify(payload)}
-        filename={row?.number || (type === 'bills' ? 'bill-preview' : 'agreement-preview')} />}
+      </div>
+      {config.pdf && <div id="live-preview-panel" role="tabpanel" aria-labelledby="live-preview-tab"
+        className={'document-tab-panel pdf-preview-pane' + (mobileTab === 'preview' ? ' is-active' : '')}>
+        <PDFPreview url={previewPath} payload={JSON.stringify(payload)}
+          filename={row?.number || (type === 'bills' ? 'bill-preview' : 'agreement-preview')} />
+      </div>}
     </div>
   </Modal>
 }
