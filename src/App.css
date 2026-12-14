@@ -940,6 +940,7 @@ tbody tr:hover {
 }
 
 .document-pages {
+  height: min(62dvh,720px);
   max-height: min(62dvh,720px);
   min-height: 180px;
   overflow: auto;
@@ -948,18 +949,13 @@ tbody tr:hover {
   background: #e9edf2;
 }
 
-.document-page {
-  max-width: none;
-  min-width: 0;
-  margin: 8px auto;
-  background: #fff;
-  box-shadow: 0 2px 9px #16202c30;
-}
-
-.document-canvas {
+.document-preview-frame {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  min-height: 180px;
+  border: 0;
+  background: #fff;
 }
 
 @media(max-width:760px) {
@@ -981,6 +977,7 @@ tbody tr:hover {
   }
 
   .document-pages {
+    height: 48dvh;
     max-height: 48dvh;
   }
 

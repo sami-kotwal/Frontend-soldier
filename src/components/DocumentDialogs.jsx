@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Download, ImageDown, Minus, Plus, Printer, Share2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { FormInput, LoadingSpinner, Modal, SelectDropdown } from './ui'
@@ -8,69 +8,78 @@ import { downloadBlob, errorMessage, money } from '../utils/format'
 
 export function PDFPreview({ url, payload, filename, tools = false }) {
   const [result, setResult] = useState(null)
+  const resultRef = useRef(null)
   const [pageSelection, setPageSelection] = useState({ key: '', value: 1 })
   const [zoom, setZoom] = useState(1)
   const [retry, setRetry] = useState(0)
-  const [renderState, setRenderState] = useState({ key: '', error: '' })
-  const canvasRef = useRef(null)
+  const [imageTask, setImageTask] = useState({ key: '', busy: false })
+  const [imageFailure, setImageFailure] = useState({ key: '', message: '' })
+  const [previewFailure, setPreviewFailure] = useState({ key: '', message: '' })
   const documentKey = url + '\u0000' + (payload || '')
   const documentPage = pageSelection.key === documentKey ? pageSelection.value : 1
-  const renderKey = documentKey + '\u0000' + documentPage + '\u0000' + zoom
+  const updateResult = useCallback(next => {
+    const previous = resultRef.current
+    if (previous?.objectUrl && previous.objectUrl !== next.objectUrl) {
+      setTimeout(() => URL.revokeObjectURL(previous.objectUrl), 1000)
+    }
+    resultRef.current = next
+    setResult(next)
+  }, [])
   useEffect(() => {
     const controller = new AbortController()
-    let source
+    let loadingTask
+    let previewUrl
     const timer = setTimeout(async () => {
       try {
         const options = { responseType: 'blob', signal: controller.signal }
         const { data } = payload ? await api.post(url, JSON.parse(payload), options) : await api.get(url, options)
         if (!controller.signal.aborted) {
+          previewUrl = URL.createObjectURL(data)
+          updateResult({ key: documentKey, url, blob: data, objectUrl: previewUrl, fallbackUrl: previewUrl, pages: 1 })
+          setPreviewFailure({ key: documentKey, message: '' })
           const [pdfjs, worker] = await Promise.all([
             import('pdfjs-dist'),
             import('pdfjs-dist/build/pdf.worker.min.mjs?url')
           ])
+          if (controller.signal.aborted) return
           pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-          source = await pdfjs.getDocument({ data: new Uint8Array(await data.arrayBuffer()), useSystemFonts: true }).promise
+          const pdfData = new Uint8Array(await data.arrayBuffer())
+          if (controller.signal.aborted) return
+          loadingTask = pdfjs.getDocument({ data: pdfData, useSystemFonts: true })
+          const documentProxy = await loadingTask.promise
           if (!controller.signal.aborted) {
-            setResult({ key: documentKey, blob: data, pdf: source, pages: source.numPages })
+            updateResult({ key: documentKey, url, blob: data, pdf: documentProxy, pages: documentProxy.numPages, objectUrl: previewUrl, fallbackUrl: previewUrl })
           }
         }
       } catch (error) {
         if (!controller.signal.aborted) {
-          setResult({ key: documentKey, error: errorMessage(error) })
+          const message = errorMessage(error)
+          if (previewUrl && resultRef.current?.objectUrl === previewUrl) {
+            updateResult({ ...resultRef.current, error: message })
+          } else {
+            setPreviewFailure({ key: documentKey, message })
+          }
         }
       }
     }, payload ? 420 : 0)
     return () => {
       clearTimeout(timer)
       controller.abort()
-      if (source) source.destroy()
+      if (loadingTask) loadingTask.destroy().catch(() => {})
     }
-  }, [documentKey, url, payload, retry])
+  }, [documentKey, url, payload, retry, updateResult])
+  useEffect(() => () => {
+    if (resultRef.current?.objectUrl) URL.revokeObjectURL(resultRef.current.objectUrl)
+  }, [])
   const ready = result?.key === documentKey
-  const loading = !ready || Boolean(result.pdf && renderState.key !== renderKey)
-  const renderError = renderState.key === renderKey ? renderState.error : ''
-  useEffect(() => {
-    if (!ready || !result?.pdf || result.error || !canvasRef.current) return undefined
-    let cancelled = false
-    let rendering
-    result.pdf.getPage(documentPage).then(page => {
-      if (cancelled) return
-      const viewport = page.getViewport({ scale: 2 })
-      const canvas = canvasRef.current
-      const context = canvas.getContext('2d', { alpha: false })
-      canvas.width = Math.ceil(viewport.width)
-      canvas.height = Math.ceil(viewport.height)
-      rendering = page.render({ canvas, canvasContext: context, viewport })
-      return rendering.promise
-    }).then(() => {
-      if (!cancelled) setRenderState({ key: renderKey, error: '' })
-    }).catch(error => {
-      if (!cancelled) setRenderState({ key: renderKey, error: error.message || 'This page could not be displayed.' })
-    })
-    return () => { cancelled = true; rendering?.cancel() }
-  }, [ready, result, documentPage, renderKey])
+  const displayResult = result?.url === url ? result : null
+  const loading = !ready
+  const imageBusy = imageTask.key === documentKey && imageTask.busy
+  const imageReady = ready && Boolean(result.pdf) && !result.error && !imageBusy
+  const imageError = imageFailure.key === documentKey ? imageFailure.message : ''
+  const previewError = previewFailure.key === documentKey ? previewFailure.message : ''
   function retryPreview() {
-    setResult(null)
+    setPreviewFailure({ key: documentKey, message: '' })
     setRetry(value => value + 1)
   }
   function printPdf() {
@@ -85,26 +94,45 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
       toast.error('Allow pop-ups to open the print dialog.')
     }
   }
-  function pageImage(type = 'image/png') {
-    return new Promise((resolve, reject) => {
-      const canvas = canvasRef.current
-      if (!canvas) return reject(new Error('Wait for the page preview to load.'))
-      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not prepare the page image.')), type, type === 'image/jpeg' ? .92 : undefined)
-    })
+  async function pageImage(type = 'image/png') {
+    if (!result?.pdf) throw new Error('Wait for the bill preview to load.')
+    const page = await result.pdf.getPage(documentPage)
+    const viewport = page.getViewport({ scale: 2 })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.ceil(viewport.width)
+    canvas.height = Math.ceil(viewport.height)
+    try {
+      const context = canvas.getContext('2d', { alpha: false })
+      const rendering = page.render({ canvas, canvasContext: context, viewport })
+      await rendering.promise
+      return await new Promise((resolve, reject) => {
+        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not prepare the page image.')), type, type === 'image/jpeg' ? .92 : undefined)
+      })
+    } finally {
+      canvas.width = 0
+      canvas.height = 0
+    }
   }
   async function downloadImage(type = 'image/png') {
-    if (matchMedia('(pointer: coarse)').matches && navigator.share && navigator.canShare) {
-      return shareFile(true, type)
-    }
+    setImageTask({ key: documentKey, busy: true })
+    setImageFailure({ key: documentKey, message: '' })
     try {
       const image = await pageImage(type)
-      downloadBlob(image, filename + '-page-' + documentPage + (image.type === 'image/jpeg' ? '.jpg' : '.png'))
+      if (matchMedia('(pointer: coarse)').matches && navigator.share && navigator.canShare) {
+        await shareFile(true, type, image)
+      } else {
+        downloadBlob(image, filename + '-page-' + documentPage + (image.type === 'image/jpeg' ? '.jpg' : '.png'))
+      }
+    } catch (error) {
+      setImageFailure({ key: documentKey, message: error.message || 'The page image could not be created.' })
+      toast.error(error.message || 'The page image could not be created.')
+    } finally {
+      setImageTask({ key: documentKey, busy: false })
     }
-    catch (error) { toast.error(error.message) }
   }
-  async function shareFile(asImage = false, imageType = 'image/png') {
+  async function shareFile(asImage = false, imageType = 'image/png', preparedImage) {
     try {
-      const image = asImage ? await pageImage(imageType) : null
+      const image = asImage ? preparedImage || await pageImage(imageType) : null
       const blob = image || result.blob
       const mimeType = blob.type || (asImage ? imageType : 'application/pdf')
       const extension = asImage ? mimeType === 'image/jpeg' ? 'jpg' : 'png' : 'pdf'
@@ -119,37 +147,35 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
       if (error.name !== 'AbortError') toast.error(error.message || 'The file could not be shared.')
     }
   }
-  const pageShellWidth = Math.round(100 * zoom) + '%'
   return <div className="pdf-area">
     <div className="panel-heading"><h3>{tools ? 'Saved document' : 'Live PDF preview'}</h3>
-      {ready && result.blob && <div className="button-row preview-actions">
-        <button className="button" onClick={() => downloadBlob(result.blob, filename + '.pdf')}><Download size={16} /> PDF</button>
-        <button className="button" disabled={loading} onClick={() => downloadImage('image/png')}><ImageDown size={16} /> PNG</button>
-        <button className="button" disabled={loading} onClick={() => downloadImage('image/jpeg')}><ImageDown size={16} /> JPG</button>
-        <button className="button" onClick={() => shareFile(false)}><Share2 size={16} /> Share</button>
-        <button className="button" onClick={printPdf}><Printer size={16} /> Print</button>
+      {displayResult?.blob && <div className="button-row preview-actions">
+        <button className="button" disabled={!ready} onClick={() => downloadBlob(displayResult.blob, filename + '.pdf')}><Download size={16} /> PDF</button>
+        <button className="button" disabled={!imageReady} onClick={() => downloadImage('image/png')}><ImageDown size={16} /> PNG</button>
+        <button className="button" disabled={!imageReady} onClick={() => downloadImage('image/jpeg')}><ImageDown size={16} /> JPG</button>
+        <button className="button" disabled={!ready} onClick={() => shareFile(false)}><Share2 size={16} /> Share</button>
+        <button className="button" disabled={!ready} onClick={printPdf}><Printer size={16} /> Print</button>
       </div>}
     </div>
-    {ready && result.pages > 0 && <div className="document-tools">
+      {displayResult && (displayResult.pages || 1) > 0 && <div className="document-tools">
       <div className="document-page-controls">
         <button className="button icon" aria-label="Previous page" disabled={documentPage <= 1} onClick={() => setPageSelection({ key: documentKey, value: documentPage - 1 })}><ArrowLeft size={16} /></button>
-        <span>Page {documentPage} of {result.pages}</span>
-        <button className="button icon" aria-label="Next page" disabled={documentPage >= result.pages} onClick={() => setPageSelection({ key: documentKey, value: documentPage + 1 })}><ArrowRight size={16} /></button>
+        <span>Page {documentPage} of {displayResult.pages || 1}</span>
+        <button className="button icon" aria-label="Next page" disabled={!ready || documentPage >= (displayResult.pages || 1)} onClick={() => setPageSelection({ key: documentKey, value: documentPage + 1 })}><ArrowRight size={16} /></button>
         <button className="button icon" aria-label="Zoom out" disabled={zoom <= .75} onClick={() => setZoom(value => Math.max(.75, value - .25))}><Minus size={16} /></button>
         <span>{Math.round(zoom * 100)}%</span>
         <button className="button icon" aria-label="Zoom in" disabled={zoom >= 2} onClick={() => setZoom(value => Math.min(2, value + .25))}><Plus size={16} /></button>
-        <button className="button" disabled={loading} onClick={() => shareFile(true)}><Share2 size={16} /> Share image</button>
+        <button className="button" disabled={!imageReady} onClick={() => shareFile(true)}><Share2 size={16} /> Share image</button>
       </div>
       <div className="document-pages">
-        {loading && <LoadingSpinner />}
-        {renderError && <div className="notice error" role="alert">{renderError} <button className="button" onClick={retryPreview}>Retry</button></div>}
-        <div className="document-page" style={{ width: pageShellWidth }}>
-          <canvas ref={canvasRef} className="document-canvas" aria-label={'Page ' + documentPage + ' of ' + result.pages} />
-        </div>
+        {displayResult.objectUrl && <iframe title={tools ? 'Saved PDF document' : 'Live PDF preview'} className="document-preview-frame"
+          src={displayResult.objectUrl + '#toolbar=1&view=FitH&page=' + (ready ? documentPage : 1) + '&zoom=' + Math.round(zoom * 100)} />}
+        {imageError && <p className="error" role="alert">{imageError}</p>}
+        {previewError && <p className="error" role="alert">{previewError} <button className="button" onClick={retryPreview}>Retry</button></p>}
       </div>
     </div>}
-    {!ready && <LoadingSpinner />}
-    {ready && result.error && <p className="error" role="alert">{result.error} <button className="button" onClick={retryPreview}>Retry</button></p>}
+    {!displayResult && loading && <LoadingSpinner />}
+    {ready && result.error && <p className="error" role="alert">PDF image export unavailable. Preview and PDF download still work. <button className="button" onClick={retryPreview}>Retry</button></p>}
   </div>
 }
 
@@ -231,7 +257,8 @@ export function RecordForm({ type, row, generators, generatorsLoading, generator
         {error && <p className="error" role="alert">{error}</p>}
         <div className="modal-actions"><button className="button" type="button" onClick={close} disabled={busy}>Cancel</button><button className="button primary" disabled={busy || (type === 'expenses' && generatorsLoading)}>{busy ? 'Saving…' : 'Save ' + config.singular}</button></div>
       </form>
-      {config.pdf && <PDFPreview url={previewPath} payload={JSON.stringify(payload)} />}
+      {config.pdf && <PDFPreview url={previewPath} payload={JSON.stringify(payload)}
+        filename={row?.number || (type === 'bills' ? 'bill-preview' : 'agreement-preview')} />}
     </div>
   </Modal>
 }
