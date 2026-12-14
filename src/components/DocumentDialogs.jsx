@@ -7,6 +7,20 @@ import { billFormPayload, definitions, formPayload, initialForm } from '../utils
 import { downloadBlob, errorMessage, money } from '../utils/format'
 
 const amountCents = value => Math.round(((Number(value) || 0) + Number.EPSILON) * 100)
+const PDF_LOAD_TIMEOUT_MS = 20000
+const PDF_PAGE_TIMEOUT_MS = 15000
+const PDF_RENDER_TIMEOUT_MS = 30000
+
+function withTimeout(promise, milliseconds, message, onTimeout) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(message))
+      try { onTimeout?.() } catch { /* Keep the timeout visible even if cancellation fails. */ }
+    }, milliseconds)
+  })
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => clearTimeout(timer))
+}
 
 export function PDFPreview({ url, payload, filename, tools = false }) {
   const [result, setResult] = useState(null)
@@ -44,17 +58,26 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
         const options = { responseType: 'blob', signal: controller.signal }
         const { data } = payload ? await api.post(url, JSON.parse(payload), options) : await api.get(url, options)
         if (controller.signal.aborted) return
-        const [pdfjs, worker] = await Promise.all([
+        const [pdfjs, worker] = await withTimeout(Promise.all([
           import('pdfjs-dist'),
           import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-        ])
+        ]), PDF_LOAD_TIMEOUT_MS, 'PDF viewer files took too long to load. Check your connection and retry.')
         if (controller.signal.aborted) return
         pdfjs.GlobalWorkerOptions.workerSrc = worker.default
         const pdfData = new Uint8Array(await data.arrayBuffer())
         if (controller.signal.aborted) return
+        const pdfHeader = new TextDecoder().decode(pdfData.subarray(0, 1024))
+        if (!pdfHeader.includes('%PDF-')) {
+          throw new Error(`The preview API returned ${data.type || 'non-PDF'} data instead of a PDF. Check the API route and deployment rewrites.`)
+        }
         const standardFontDataUrl = new URL(`${import.meta.env.BASE_URL}pdfjs-standard-fonts/`, window.location.href).href
         loadingTask = pdfjs.getDocument({ data: pdfData, standardFontDataUrl, useSystemFonts: false })
-        const documentProxy = await loadingTask.promise
+        const documentProxy = await withTimeout(
+          loadingTask.promise,
+          PDF_LOAD_TIMEOUT_MS,
+          'PDF.js could not open this document in time. Check the PDF worker request and retry.',
+          () => { void loadingTask?.destroy().catch(() => {}) },
+        )
         if (controller.signal.aborted || latestKeyRef.current !== documentKey) return
         const next = { key: documentKey, blob: data, pdf: documentProxy, pages: documentProxy.numPages }
         resultRef.current = next
@@ -76,6 +99,7 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
   }, [documentKey, url, payload, retry])
 
   useEffect(() => {
+    if (!displayResult?.pages) return undefined
     const node = pagesRef.current
     if (!node) return undefined
     const measure = () => setContainerWidth(Math.floor(node.getBoundingClientRect().width))
@@ -87,7 +111,7 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [])
+  }, [displayResult])
 
   useEffect(() => {
     if (!displayResult?.pdf || !containerWidth || !canvasRef.current) return undefined
@@ -96,7 +120,11 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
     setRenderState({ key: pageRenderKey, busy: true, error: '' })
     async function renderPage() {
       try {
-        const page = await displayResult.pdf.getPage(documentPage)
+        const page = await withTimeout(
+          displayResult.pdf.getPage(documentPage),
+          PDF_PAGE_TIMEOUT_MS,
+          'This PDF page did not load in time. Retry the preview.',
+        )
         if (cancelled || latestKeyRef.current !== documentKey) return
         const naturalViewport = page.getViewport({ scale: 1 })
         const fitScale = Math.max(.1, (containerWidth - 20) / naturalViewport.width)
@@ -115,11 +143,19 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
           viewport,
           transform: outputScale === 1 ? null : [outputScale, 0, 0, outputScale, 0, 0],
         })
-        await renderingTask.promise
+        await withTimeout(
+          renderingTask.promise,
+          PDF_RENDER_TIMEOUT_MS,
+          'PDF rendering took too long. Retry the preview.',
+          () => renderingTask?.cancel(),
+        )
         if (!cancelled && latestKeyRef.current === documentKey) setRenderState({ key: pageRenderKey, busy: false, error: '' })
       } catch (error) {
-        if (!cancelled && error?.name !== 'RenderingCancelledException') {
-          setRenderState({ key: pageRenderKey, busy: false, error: errorMessage(error) })
+        if (!cancelled) {
+          const message = error?.name === 'RenderingCancelledException'
+            ? 'PDF rendering was interrupted. Retry the preview.'
+            : errorMessage(error)
+          setRenderState({ key: pageRenderKey, busy: false, error: message })
         }
       }
     }
@@ -154,7 +190,11 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
   async function pageImage(type = 'image/png', expectedKey = documentKey, expectedPage = documentPage) {
     const current = resultRef.current
     if (!current?.pdf || current.key !== expectedKey) throw new Error('Wait for the latest document preview to load.')
-    const page = await current.pdf.getPage(expectedPage)
+    const page = await withTimeout(
+      current.pdf.getPage(expectedPage),
+      PDF_PAGE_TIMEOUT_MS,
+      'This PDF page did not load in time. Retry the image export.',
+    )
     const viewport = page.getViewport({ scale: 2 })
     const canvas = document.createElement('canvas')
     canvas.width = Math.ceil(viewport.width)
@@ -163,11 +203,16 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
       const context = canvas.getContext('2d', { alpha: false })
       if (!context) throw new Error('Canvas image export is not available in this browser.')
       const rendering = page.render({ canvasContext: context, viewport })
-      await rendering.promise
+      await withTimeout(
+        rendering.promise,
+        PDF_RENDER_TIMEOUT_MS,
+        'PDF image rendering took too long. Retry the export.',
+        () => rendering.cancel(),
+      )
       if (latestKeyRef.current !== expectedKey) throw new Error('The document changed while the image was rendering. Please try again.')
-      return await new Promise((resolve, reject) => {
+      return await withTimeout(new Promise((resolve, reject) => {
         canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not prepare the page image.')), type, type === 'image/jpeg' ? .92 : undefined)
-      })
+      }), 10000, 'The image encoder took too long. Retry the export.')
     } finally {
       canvas.width = 0
       canvas.height = 0
