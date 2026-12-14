@@ -26,7 +26,10 @@ const dateColumn = { label: 'Date', key: 'date' }
 const columnsByType = {
   generators: [{ label: 'Generator name', key: 'name' }, { label: 'KVA', render: row => row.kva + ' KVA' }, statusColumn],
   expenses: [dateColumn, { label: 'Generator', render: row => row.generator?.name || 'Unavailable' }, { label: 'Item / Expense', key: 'item' }, { label: 'Rate (Rs.)', render: row => money(row.rate) }],
-  bills: [{ label: 'Bill number', key: 'number' }, dateColumn, { label: 'Client', key: 'client' }, { label: 'Generator', key: 'generator' }, { label: 'Total (Rs.)', render: row => money(row.total) }, statusColumn],
+  bills: [{ label: 'Bill number', key: 'number' }, dateColumn, { label: 'Client', key: 'client' },
+    { label: 'Generators', render: row => (row.generators || (row.generator ? [{ name: row.generator }] : [])).map(line => line.name).join(', ') },
+    { label: 'Rental (Rs.)', render: row => money(row.totalRental ?? row.base) },
+    { label: 'Total (Rs.)', render: row => money(row.total) }, statusColumn],
   agreements: [{ label: 'Agreement number', key: 'number' }, dateColumn, { label: 'Client', key: 'client' }, { label: 'Location', key: 'location' }, { label: 'Usage', key: 'usage' }, { label: 'Monthly rent', render: row => money(row.monthlyRent) }],
   users: [{ label: 'Name', key: 'name' }, { label: 'Email', key: 'email' }, { label: 'Role', render: row => <StatusBadge value={row.role} /> },
     { label: 'Account status', render: row => <StatusBadge value={row.active ? 'Active' : 'Inactive'} /> },

@@ -851,3 +851,154 @@ tbody tr:hover {
     height: 55dvh;
   }
 }
+
+.bill-generator-fields {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bill-generator-heading,.bill-generator-row,.bill-field-pair {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr) 38px;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bill-generator-heading {
+  color: #35425a;
+  font-size: 11px;
+  font-weight: 680;
+}
+
+.bill-generator-row input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 8px 9px;
+  border: 1px solid #dce1e8;
+  border-radius: 7px;
+}
+
+.button.add-row {
+  color: #171717;
+  background: var(--orange);
+  border-color: var(--orange);
+}
+
+.bill-field-pair {
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+  align-items: start;
+}
+
+.bill-totals {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #f3dec5;
+  border-radius: 8px;
+  background: #fff8ef;
+  font-size: 12px;
+}
+
+.bill-totals span {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bill-totals strong {
+  white-space: nowrap;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.document-tools {
+  display: grid;
+  gap: 8px;
+}
+
+.document-page-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.document-pages {
+  max-height: min(62dvh,720px);
+  min-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #e9edf2;
+}
+
+.document-page {
+  max-width: none;
+  min-width: 0;
+  margin: 8px auto;
+  background: #fff;
+  box-shadow: 0 2px 9px #16202c30;
+}
+
+.document-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media(max-width:760px) {
+  .modal.wide {
+    width: 100%;
+    max-width: none;
+    max-height: 100dvh;
+    height: 100dvh;
+    margin: auto 0 0;
+    border-radius: 12px 12px 0 0;
+  }
+
+  .modal.wide .document-grid {
+    grid-template-columns: minmax(0,1fr);
+  }
+
+  .modal.wide .document-grid .pdf-area {
+    order: -1;
+  }
+
+  .document-pages {
+    max-height: 48dvh;
+  }
+
+  .preview-actions .button {
+    flex: 1 1 calc(50% - 6px);
+  }
+
+  .bill-generator-heading,.bill-generator-row {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr) 36px;
+    gap: 5px;
+  }
+
+  .bill-generator-heading {
+    font-size: 10px;
+  }
+
+  .bill-generator-row input {
+    padding: 7px;
+    font-size: 13px;
+  }
+}

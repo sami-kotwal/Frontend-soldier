@@ -24,8 +24,8 @@ export const definitions = {
   bills: {
     title: 'Bills', singular: 'bill', description: 'Create rental bills and track payment status.',
     search: 'Search by client or bill number', button: 'Create bill', dated: true, pdf: true, fields: [
-      ...docFields, field('generator','Generator', { required: false }), amount('base','Rental / Base Amount'), amount('transport','Transport', false),
-      field('status','Payment status', { options: payments }), field('description','Description', { multiline: true, maxLength: 3000, required: false }),
+      ...docFields, field('status','Payment status', { options: payments }),
+      field('description','Description', { multiline: true, maxLength: 3000, required: false }),
     ],
   },
   agreements: {
@@ -48,15 +48,43 @@ export const definitions = {
 }
 const defaults = {
   generators: { kva: '', status: 'Monthly' }, expenses: { generator: '' },
-  bills: { status: 'Unpaid', transport: 0 },
+  bills: { status: 'Unpaid' },
   agreements: { usage: 'Standby', transportDrop: 0, transportReturn: 0 },
   users: { active: true },
 }
 export function initialForm(type, row) {
+  if (type === 'bills') {
+    const generators = row?.generators?.length
+      ? row.generators
+      : row?.generator ? [{ name: row.generator, amount: row.base || 0 }] : [{ name: '', amount: '' }]
+    return {
+      date: row?.date || dateNow(), client: row?.client || '', generators: generators.map(line => ({
+        name: line.name || '', amount: line.amount ?? ''
+      })), transport: row?.transport ?? 0, fuelLitres: row?.fuelLitres || '',
+      fuelAmount: row?.fuelAmount || '', advancePayment: row?.advancePayment ?? 0,
+      status: row?.status || 'Unpaid', description: row?.description || ''
+    }
+  }
   const config = definitions[type]
   return Object.fromEntries(config.fields.filter(field => !row || !field.createOnly).map(field => [
     field.key, (field.generators ? row?.generator?._id : row?.[field.key]) ?? (field.key === 'date' ? dateNow() : defaults[type][field.key] ?? ''),
   ]))
+}
+export function billFormPayload(form) {
+  return {
+    date: form.date,
+    client: form.client,
+    generators: form.generators.map(line => ({
+      name: line.name,
+      ...(line.amount === '' ? {} : { amount: Number(line.amount) }),
+    })),
+    transport: Number(form.transport || 0),
+    ...(form.fuelLitres === '' ? {} : { fuelLitres: Number(form.fuelLitres) }),
+    ...(form.fuelAmount === '' ? {} : { fuelAmount: Number(form.fuelAmount) }),
+    advancePayment: Number(form.advancePayment || 0),
+    status: form.status,
+    description: form.description,
+  }
 }
 export function formPayload(type, form) {
   const fields = definitions[type].fields
