@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Activity, Calendar, CircleCheck, Clock3, FileSignature, FileText, Gauge, ReceiptText, Wrench } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { DataTable, LoadingSpinner, StatCard, StatusBadge } from '../components/ui'
 import DashboardDetails from '../components/DashboardDetails'
 import { useAuth } from '../context/auth'
 import { useApiData } from '../hooks/useApiData'
-import { localDate, money } from '../utils/format'
+import { dateNow, localDate, money } from '../utils/format'
 const statusColors = ['#ff941f', '#20a16a', '#8290a3']
+const addDays = (date, days) => {
+  const value = new Date(date + 'T00:00:00Z')
+  value.setUTCDate(value.getUTCDate() + days)
+  return value.toISOString().slice(0, 10)
+}
 
 export default function Dashboard() {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const [revision, setRevision] = useState(0)
   const [selection, setSelection] = useState(null)
@@ -19,6 +25,7 @@ export default function Dashboard() {
   const canInspect = admin || subAdmin
   const gen = data?.generators || {}
   const bills = data?.bills || {}
+  const dispatches = data?.dispatches || {}
   const cards = [
     { label: 'Total generators', value: gen.total, icon: Gauge, selection: { key: 'generators-all', title: 'Total generators', type: 'generators', filters: {} } },
     { label: 'Monthly rental', value: gen.Monthly, icon: Calendar, selection: { key: 'generators-monthly', title: 'Monthly rental generators', type: 'generators', filters: { status: 'Monthly' } } },
@@ -33,6 +40,10 @@ export default function Dashboard() {
     ...(canInspect ? [{ label: 'Overdue bills', value: bills.Overdue, icon: Clock3,
       selection: { key: 'bills-overdue', title: 'Overdue bills', type: 'bills', filters: { status: 'Overdue' } } }] : []),
     { label: 'Total agreements', value: data?.agreements, icon: FileSignature, selection: { key: 'agreements-all', title: 'Total agreements', type: 'agreements', filters: {} } },
+    ...(canInspect ? [
+      { label: "Today's Dispatch", value: dispatches.today, icon: Calendar, dispatchPath: '/dispatches?date=' + dateNow() },
+      { label: "Tomorrow's Dispatch", value: dispatches.tomorrow, icon: Calendar, dispatchPath: '/dispatches?date=' + addDays(dateNow(), 1) },
+    ] : []),
   ]
   const distribution = ['Monthly', 'Daily', 'Maintenance'].map((name, index) => ({ name, value: gen[name] || 0, color: statusColors[index] }))
   const activity = [
@@ -55,7 +66,8 @@ export default function Dashboard() {
     {error && <div className="card notice" role="alert">{error} <button className="button" onClick={() => setRevision(value => value + 1)}>Retry</button></div>}
     {data && <>
       <div className="stats-grid">{cards.map(card => <StatCard key={card.label} label={card.label} value={card.value ?? 0} icon={card.icon}
-        onClick={canInspect ? () => setSelection(card.selection) : undefined} active={selection?.key === card.selection.key} />)}</div>
+        onClick={card.dispatchPath ? () => navigate(card.dispatchPath) : canInspect ? () => setSelection(card.selection) : undefined}
+        active={!card.dispatchPath && selection?.key === card.selection?.key} />)}</div>
       {canInspect && selection && <DashboardDetails key={selection.key} selection={selection} close={() => setSelection(null)} refreshKey={revision} />}
       <div className="chart-grid">
         <section className="card panel"><h2>Monthly expenses <span>· {data.year}</span></h2><div className="chart">

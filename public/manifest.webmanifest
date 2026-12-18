@@ -1,0 +1,16 @@
+{
+  "name": "Soldier Generator Services",
+  "short_name": "Soldier Dispatch",
+  "description": "Shared generator dispatch schedules and payment tracking.",
+  "start_url": "/dispatches",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f6fa",
+  "theme_color": "#15181d",
+  "icons": [
+    { "src": "/dispatch-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" },
+    { "src": "/dispatch-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/dispatch-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

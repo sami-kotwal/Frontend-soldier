@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { ChevronDown, FileSignature, FileText, Gauge, LayoutDashboard, LogOut, Menu, ReceiptText, Users } from 'lucide-react'
+import { CalendarClock, ChevronDown, FileSignature, FileText, Gauge, LayoutDashboard, LogOut, Menu, ReceiptText, Users } from 'lucide-react'
 import { useAuth } from '../context/auth'
 import { localDate } from '../utils/format'
 import logo from '../assets/soldier.webp'
@@ -13,7 +13,11 @@ const links = [
 function Sidebar({ user, logout, close }) {
   return <aside id="sidebar" className="sidebar">
     <NavLink className="brand" to="/" aria-label="Soldier Generator Services home" onClick={close}><img src={logo} alt="Soldier Generator Services" /></NavLink>
-    <nav aria-label="Main navigation">{links.filter(([path]) => path !== '/users' || user.role === 'Admin').map(([path, label, Icon]) =>
+    <nav aria-label="Main navigation">{[
+      ...links.slice(0, 2),
+      ...(['Admin', 'Sub Admin'].includes(user.role) ? [['/dispatches', 'Daily Dispatch', CalendarClock]] : []),
+      ...links.slice(2)
+    ].filter(([path]) => path !== '/users' || user.role === 'Admin').map(([path, label, Icon]) =>
       <NavLink key={path} end={path === '/'} to={path} title={label} onClick={close}><Icon size={19} /><span>{label}</span></NavLink>
     )}</nav>
     <button className="logout" title="Logout" onClick={logout}><LogOut size={19} /><span>Logout</span></button>

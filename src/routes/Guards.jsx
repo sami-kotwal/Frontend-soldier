@@ -12,3 +12,7 @@ export function RoleProtectedRoute() {
   const { user } = useAuth()
   return user?.role === 'Admin' ? <Outlet /> : <Navigate to="/" replace />
 }
+export function DispatchProtectedRoute() {
+  const { user } = useAuth()
+  return ['Admin', 'Sub Admin'].includes(user?.role) ? <Outlet /> : <Navigate to="/" replace />
+}
