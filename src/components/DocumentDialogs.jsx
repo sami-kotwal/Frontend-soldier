@@ -285,7 +285,7 @@ export function PDFPreview({ url, payload, filename, tools = false }) {
   </div>
 }
 
-export function RecordForm({ type, row, generators, generatorsLoading, generatorError, close, saved }) {
+export function RecordForm({ type, row, generators, generatorsLoading, generatorError, close, saved, closing = false }) {
   const config = definitions[type]
   const [form, setForm] = useState(() => initialForm(type, row))
   const [mobileTab, setMobileTab] = useState('form')
@@ -314,7 +314,8 @@ export function RecordForm({ type, row, generators, generatorsLoading, generator
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
-  return <Modal title={row ? 'Edit ' + config.singular : config.button} close={close} busy={busy} wide={config.pdf}>
+  return <Modal title={row ? 'Edit ' + config.singular : config.button} close={close} busy={busy}
+    wide={config.pdf} closing={closing} animate={!config.pdf}>
     <div className={config.pdf ? 'modal-content document-grid' : 'modal-content'}>
       {config.pdf && <div className="mobile-document-tabs" role="tablist" aria-label="Document editor">
         <button id="fill-form-tab" type="button" role="tab" aria-selected={mobileTab === 'form'} aria-controls="fill-form-panel"
@@ -385,7 +386,7 @@ export function RecordForm({ type, row, generators, generatorsLoading, generator
     </div>
   </Modal>
 }
-export function PasswordDialog({ row, close, saved }) {
+export function PasswordDialog({ row, close, saved, closing = false }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit(event) {
@@ -398,7 +399,7 @@ export function PasswordDialog({ row, close, saved }) {
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
-  return <Modal title="Reset password" close={close} busy={busy}>
+  return <Modal title="Reset password" close={close} busy={busy} closing={closing}>
     <form className="modal-content record-form" onSubmit={submit}>
       <p>Set a new password for {row.name}. Their current sessions will expire.</p>
       <FormInput label="New password" type="password" name="password" minLength={12} maxLength={72} autoComplete="new-password" required />

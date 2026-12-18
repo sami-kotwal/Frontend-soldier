@@ -5,10 +5,15 @@
   --muted: #64748b;
 }
 
+.page-transition {
+  animation: page-enter .22s ease both;
+}
+
 .layout {
   display: grid;
   grid-template-columns: 234px minmax(0,1fr);
   min-height: 100dvh;
+  transition: grid-template-columns .22s ease;
 }
 
 .layout.collapsed {
@@ -26,6 +31,7 @@
   top: 0;
   height: 100dvh;
   z-index: 10;
+  transition: transform .22s ease, visibility 0s linear .22s;
 }
 
 .brand {
@@ -36,11 +42,13 @@
   min-height: 65px;
   padding: 8px;
   overflow: hidden;
+  transition: min-height .22s ease, padding .22s ease;
 }
 
 .brand img,.login-logo img {
   width: 100%;
   object-fit: contain;
+  transition: width .22s ease, transform .22s ease;
 }
 
 .sidebar nav {
@@ -58,10 +66,30 @@
   font-size: 14px;
   font-weight: 650;
   white-space: nowrap;
+  transition: background-color .18s ease, color .18s ease, transform .18s ease, gap .22s ease;
+}
+
+.sidebar nav a {
+  position: relative;
+}
+
+.sidebar nav a::before {
+  content: "";
+  position: absolute;
+  left: -13px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--orange);
+  transform: scaleY(.35);
+  opacity: 0;
+  transition: transform .18s ease, opacity .18s ease;
 }
 
 .sidebar svg {
   flex: none;
+  transition: transform .18s ease;
 }
 
 .sidebar nav a:hover,.sidebar .logout:hover {
@@ -73,6 +101,15 @@
   color: #161616;
 }
 
+.sidebar nav a.active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.sidebar nav a:hover svg {
+  transform: scale(1.06);
+}
+
 .sidebar .logout {
   margin-top: auto;
   width: 100%;
@@ -80,8 +117,18 @@
   color: #e3e8ef;
 }
 
-.collapsed .sidebar span {
-  display: none;
+.sidebar nav a span,.sidebar .logout span {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 165px;
+  overflow: hidden;
+  opacity: 1;
+  transition: max-width .22s ease, opacity .15s ease;
+}
+
+.collapsed .sidebar nav a span,.collapsed .sidebar .logout span {
+  max-width: 0;
+  opacity: 0;
 }
 
 .collapsed .brand img {
@@ -98,6 +145,7 @@
 .collapsed .sidebar nav a,.collapsed .sidebar .logout {
   justify-content: center;
   padding: 0;
+  gap: 0;
 }
 
 .nav-overlay {
@@ -235,6 +283,16 @@ h3 {
   margin-bottom: 17px;
 }
 
+.stats-grid .stat {
+  animation: card-enter .22s ease both;
+}
+
+.stats-grid .stat:nth-child(2) { animation-delay: 15ms; }
+.stats-grid .stat:nth-child(3) { animation-delay: 30ms; }
+.stats-grid .stat:nth-child(4) { animation-delay: 45ms; }
+.stats-grid .stat:nth-child(5) { animation-delay: 60ms; }
+.stats-grid .stat:nth-child(6) { animation-delay: 75ms; }
+
 .stat {
   display: flex;
   align-items: center;
@@ -250,12 +308,18 @@ h3 {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color .15s, box-shadow .15s;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
 }
 
 .stat-button:hover,.stat-button.is-active {
   border-color: var(--orange);
-  box-shadow: 0 0 0 2px #ff941f25;
+  box-shadow: 0 5px 15px #17223712, 0 0 0 2px #ff941f25;
+  transform: translateY(-2px);
+}
+
+.stat-button.is-active {
+  box-shadow: 0 0 0 2px #ff941f40;
+  transform: translateY(-1px);
 }
 
 .stat-button:focus-visible {
@@ -363,10 +427,12 @@ h3 {
 .chart {
   height: 220px;
   margin-top: 11px;
+  animation: content-enter .22s ease both;
 }
 
 .donut {
   height: 184px;
+  animation: content-enter .22s ease both;
 }
 
 .legend {
@@ -408,10 +474,19 @@ h3 {
   background: #fff;
   color: #273449;
   white-space: nowrap;
+  transition: color .18s ease, background-color .18s ease, border-color .18s ease,
+    box-shadow .18s ease, transform .15s ease;
 }
 
 .button:hover:not(:disabled) {
   background: #f3f5f8;
+  box-shadow: 0 3px 9px #17223712;
+  transform: translateY(-1px);
+}
+
+.button:active:not(:disabled) {
+  transform: scale(.98);
+  box-shadow: none;
 }
 
 .button.primary {
@@ -422,6 +497,7 @@ h3 {
 
 .button.primary:hover:not(:disabled) {
   background: #ffab49;
+  box-shadow: 0 4px 12px #ff941f35;
 }
 
 .button.icon {
@@ -527,6 +603,11 @@ h3 {
   min-height: 38px;
   width: 100%;
   font-weight: 450;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+
+.field input:focus,.field textarea:focus,.field select:focus {
+  border-color: var(--orange);
 }
 
 .field input[readonly] {
@@ -590,6 +671,16 @@ tbody tr:hover {
   background: #fbfcfe;
 }
 
+tbody tr:nth-child(-n+6) {
+  animation: row-enter .2s ease both;
+}
+
+tbody tr:nth-child(2) { animation-delay: 15ms; }
+tbody tr:nth-child(3) { animation-delay: 30ms; }
+tbody tr:nth-child(4) { animation-delay: 45ms; }
+tbody tr:nth-child(5) { animation-delay: 60ms; }
+tbody tr:nth-child(6) { animation-delay: 75ms; }
+
 .badge {
   display: inline-block;
   border-radius: 99px;
@@ -598,6 +689,7 @@ tbody tr:hover {
   color: #334155;
   font-size: 11px;
   font-weight: 680;
+  transition: background-color .18s ease, color .18s ease;
 }
 
 .badge-monthly,.badge-paid,.badge-active {
@@ -684,12 +776,33 @@ tbody tr:hover {
   box-shadow: 0 12px 60px #13192245;
 }
 
+.modal[open] {
+  animation: modal-enter .22s ease-out both;
+}
+
+.modal.is-closing[open] {
+  animation: modal-exit .18s ease-in both;
+}
+
+.modal.no-animation[open],.modal.no-animation.is-closing[open] {
+  animation: none;
+}
+
 .modal.wide {
   width: min(1080px,calc(100% - 24px));
 }
 
 .modal::backdrop {
   background: #11182788;
+  animation: backdrop-enter .22s ease-out both;
+}
+
+.modal.is-closing::backdrop {
+  animation: backdrop-exit .18s ease-in both;
+}
+
+.modal.no-animation::backdrop {
+  animation: none;
 }
 
 .modal-header {
@@ -727,6 +840,14 @@ tbody tr:hover {
   display: grid;
   grid-template-columns: minmax(250px, .7fr) minmax(0,1.3fr);
   gap: 17px;
+}
+
+.document-form-pane {
+  animation: content-enter .22s ease both;
+}
+
+.modal.no-animation.is-closing .document-form-pane {
+  animation: form-exit .18s ease-in both;
 }
 
 .mobile-document-tabs {
@@ -787,12 +908,14 @@ tbody tr:hover {
   border-radius: 12px;
   padding: 20px;
   width: min(100%,390px);
+  animation: logo-enter .24s ease both;
 }
 
 .login-form {
   display: grid;
   gap: 15px;
   width: min(100%,370px);
+  animation: page-enter .22s ease both;
 }
 
 .login-form p {
@@ -802,6 +925,70 @@ tbody tr:hover {
 .login-form .primary {
   justify-content: space-between;
   margin-top: 5px;
+}
+
+.login-loading {
+  animation: spin .75s linear infinite;
+}
+
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes content-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes row-enter {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes modal-enter {
+  from { opacity: 0; transform: translateY(5px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes modal-exit {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(4px) scale(.99); }
+}
+
+@keyframes backdrop-enter {
+  from { background-color: #11182700; }
+  to { background-color: #11182788; }
+}
+
+@keyframes backdrop-exit {
+  from { background-color: #11182788; }
+  to { background-color: #11182700; }
+}
+
+@keyframes form-exit {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(4px); }
+}
+
+@keyframes logo-enter {
+  from { opacity: 0; transform: translateY(5px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes card-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes overlay-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dispatch-highlight {
+  from { background-color: #ff941f45; }
+  to { background-color: transparent; }
 }
 
 .spin {
@@ -815,8 +1002,10 @@ tbody tr:hover {
 }
 
 @media(prefers-reduced-motion:reduce) {
-  .spin {
-    animation: none;
+  *,*::before,*::after {
+    animation: none !important;
+    scroll-behavior: auto !important;
+    transition: none !important;
   }
 }
 
@@ -853,12 +1042,17 @@ tbody tr:hover {
     visibility: hidden;
     transform: translateX(-100%);
   }
+  .sidebar {
+    transition-delay: 0s, .22s;
+  }
   .mobile-open .sidebar {
     visibility: visible;
     transform: none;
+    transition-delay: 0s;
   }
-  .collapsed .sidebar span {
-    display: inline;
+  .collapsed .sidebar nav a span,.collapsed .sidebar .logout span {
+    max-width: 165px;
+    opacity: 1;
   }
   .collapsed .brand img {
     width: 100%;
@@ -866,6 +1060,7 @@ tbody tr:hover {
   .collapsed .sidebar nav a,.collapsed .sidebar .logout {
     justify-content: flex-start;
     padding: 0 13px;
+    gap: 12px;
   }
   .mobile-open .nav-overlay {
     display: block;
@@ -873,6 +1068,7 @@ tbody tr:hover {
     inset: 0;
     background: #17223770;
     z-index: 9;
+    animation: overlay-enter .2s ease both;
   }
   .workspace-content {
     padding: 18px 14px;
@@ -1081,11 +1277,19 @@ tbody tr:hover {
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+  animation: card-enter .22s ease both;
 }
 
 .dispatch-stat:hover {
   border-color: var(--orange);
-  box-shadow: 0 0 0 2px #ff941f25;
+  box-shadow: 0 5px 15px #17223712, 0 0 0 2px #ff941f25;
+  transform: translateY(-2px);
+}
+
+.dispatch-stat.is-active {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 2px #ff941f35;
 }
 
 .dispatch-stat-icon {
@@ -1107,6 +1311,10 @@ tbody tr:hover {
 .dispatch-stat strong {
   font-size: clamp(14px,1.35vw,19px);
   line-height: 1.25;
+}
+
+.dispatch-new-entry {
+  animation: row-enter .2s ease both, dispatch-highlight .26s ease-out both;
 }
 
 .dispatch-stat small {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Download, Eye, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { ConfirmDialog, DataTable, FilterBar, LoadingSpinner, Modal, Pagination, SearchBar, SelectDropdown, StatusBadge } from '../components/ui'
@@ -50,6 +50,8 @@ export default function Records({ type }) {
   const [dialog, setDialog] = useState(null)
   const [busy, setBusy] = useState(false)
   const [fault, setFault] = useState('')
+  const [modalClosing, setModalClosing] = useState(false)
+  const closeTimer = useRef(null)
   const base = '/' + type
   const search = queryString(effectiveFilters)
   const list = useApiData(base + '?' + queryString({ ...effectiveFilters, page, limit: pageSize }), revision)
@@ -58,7 +60,25 @@ export default function Records({ type }) {
   const generators = generatorList.data?.rows || []
   const filterGenerators = [...generators, ...(generatorList.data?.archived || [])]
   const owners = userOptions.data?.rows || []
-  const close = () => { setDialog(null); setFault('') }
+  function close(afterClose) {
+    if (closeTimer.current) return
+    setModalClosing(true)
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null
+      setModalClosing(false)
+      setDialog(null)
+      setFault('')
+      afterClose?.()
+    }, 180)
+  }
+  function closePreview() {
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    closeTimer.current = null
+    setModalClosing(false)
+    setDialog(null)
+    setFault('')
+  }
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
   useEffect(() => {
     if (type !== 'expenses' || !followCurrent) return
     const timer = setInterval(() => {
@@ -82,10 +102,9 @@ export default function Records({ type }) {
     setPage(1)
   }
   function saved(row, message = 'Saved successfully.') {
-    close()
     setRevision(value => value + 1)
     toast.success(message)
-    if (row) setDialog({ kind: 'pdf', row })
+    close(row ? () => setDialog({ kind: 'pdf', row }) : undefined)
   }
   async function confirm() {
     setBusy(true)
@@ -168,13 +187,13 @@ export default function Records({ type }) {
       {list.error && <div className="notice error" role="alert">{list.error} <button className="button" onClick={() => setRevision(value => value + 1)}>Retry</button></div>}
       {list.data && <><DataTable columns={columns} rows={list.data.rows} start={(page - 1) * pageSize} /><Pagination page={page} size={pageSize} total={list.data.count} onChange={setPage} /></>}
     </section>
-    {dialog?.kind === 'form' && <RecordForm type={type} row={dialog.row} generators={generators} generatorsLoading={generatorList.loading} generatorError={generatorList.error} close={close} saved={saved} />}
-    {(dialog?.kind === 'pdf' || dialog?.kind === 'report') && <Modal title={dialog.row?.number || 'Expense report'} close={close} wide>
+    {dialog?.kind === 'form' && <RecordForm type={type} row={dialog.row} generators={generators} generatorsLoading={generatorList.loading} generatorError={generatorList.error} close={close} saved={saved} closing={modalClosing} />}
+    {(dialog?.kind === 'pdf' || dialog?.kind === 'report') && <Modal title={dialog.row?.number || 'Expense report'} close={closePreview} wide animate={false}>
       <div className="modal-content"><PDFPreview tools filename={dialog.row?.number || 'expense-report'}
         url={dialog.row ? base + '/' + dialog.row._id + '/pdf' : base + '/report.pdf?' + search} /></div>
     </Modal>}
-    {dialog?.kind === 'reset' && <PasswordDialog row={dialog.row} close={close} saved={() => saved(null, 'Password reset.')} />}
-    {(dialog?.kind === 'remove' || dialog?.kind === 'toggle') && <ConfirmDialog title={confirmTitle} close={close} confirm={confirm} busy={busy} error={fault}>
+    {dialog?.kind === 'reset' && <PasswordDialog row={dialog.row} close={close} saved={() => saved(null, 'Password reset.')} closing={modalClosing} />}
+    {(dialog?.kind === 'remove' || dialog?.kind === 'toggle') && <ConfirmDialog title={confirmTitle} close={close} confirm={confirm} busy={busy} error={fault} closing={modalClosing}>
       <p>{dialog.kind === 'toggle' ? 'Update access for ' + dialog.row.name + '?' : type === 'generators' ? 'Archive ' + dialog.row.name + '? Existing expense records will keep their generator reference.' : 'Permanently delete this saved ' + config.singular + '?'}</p>
     </ConfirmDialog>}
   </>

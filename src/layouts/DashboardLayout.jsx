@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { CalendarClock, ChevronDown, FileSignature, FileText, Gauge, LayoutDashboard, LogOut, Menu, ReceiptText, Users } from 'lucide-react'
 import { useAuth } from '../context/auth'
 import { localDate } from '../utils/format'
@@ -35,6 +35,7 @@ function Header({ user, toggle, logout, expanded }) {
 }
 export default function DashboardLayout() {
   const { user, logout } = useAuth()
+  const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
   const [mobile, setMobile] = useState(false)
   const narrow = window.matchMedia('(max-width: 760px)').matches
@@ -47,7 +48,7 @@ export default function DashboardLayout() {
     {mobile && <button type="button" className="nav-overlay" aria-label="Close navigation" onClick={() => setMobile(false)} />}
     <div className="workspace">
       <Header user={user} toggle={toggle} expanded={narrow ? mobile : !collapsed} logout={logout} />
-      <main className="workspace-content"><Outlet /></main>
+      <main className="workspace-content"><div key={location.pathname} className="page-transition"><Outlet /></div></main>
     </div>
   </div>
 }

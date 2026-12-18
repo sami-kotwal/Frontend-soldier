@@ -1,5 +1,5 @@
 ﻿import { useState } from 'react'
-import { ArrowRight, LockKeyhole } from 'lucide-react'
+import { ArrowRight, LoaderCircle, LockKeyhole } from 'lucide-react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { FormInput, LoadingSpinner } from '../components/ui'
 import { useAuth } from '../context/auth'
@@ -29,7 +29,9 @@ export default function Login() {
       <FormInput label="Email address" name="email" type="email" autoComplete="username" required />
       <FormInput label="Password" name="password" type="password" autoComplete="current-password" required />
       {error && <p role="alert" className="error">{error}</p>}
-      <button className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} /></button>
+      <button className="button primary" disabled={busy} aria-busy={busy}>
+        {busy ? <>Signing in… <LoaderCircle className="login-loading" size={17} /></> : <>Sign in <ArrowRight size={17} /></>}
+      </button>
     </form></section>
   </main>
 }

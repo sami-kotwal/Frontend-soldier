@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Bell, BellOff, CalendarClock, CalendarDays, FileSpreadsheet, FileText, Pencil, Plus, Trash2
 } from 'lucide-react'
@@ -6,7 +6,7 @@ import toast from 'react-hot-toast'
 import { useSearchParams } from 'react-router-dom'
 import {
   ConfirmDialog, EmptyState, FormInput, LoadingSpinner, Modal, Pagination,
-  SearchBar, SelectDropdown
+  CountUp, SearchBar, SelectDropdown
 } from '../components/ui'
 import { PDFPreview } from '../components/DocumentDialogs'
 import { useApiData } from '../hooks/useApiData'
@@ -65,7 +65,7 @@ function newDispatch(row) {
   }
 }
 
-function DispatchForm({ row, close, saved }) {
+function DispatchForm({ row, close, saved, closing = false }) {
   const [form, setForm] = useState(() => newDispatch(row))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -100,7 +100,7 @@ function DispatchForm({ row, close, saved }) {
     }
   }
 
-  return <Modal title={row ? 'Edit Dispatch' : 'Add Generator Dispatch'} close={close} busy={busy} wide>
+  return <Modal title={row ? 'Edit Dispatch' : 'Add Generator Dispatch'} close={close} busy={busy} wide closing={closing}>
     <form className="modal-content dispatch-form" onSubmit={submit}>
       <div className="dispatch-form-grid">
         <FormInput label="Dispatch Date" type="date" value={form.date} onChange={event => change('date', event.target.value)} required />
@@ -127,7 +127,7 @@ function DispatchForm({ row, close, saved }) {
   </Modal>
 }
 
-function DispatchCard({ row, index, onEdit, onDelete }) {
+function DispatchCard({ row, index, highlighted, onEdit, onDelete }) {
   const fields = [
     ['Date', row.date], ['Client Name', row.clientName],
     ['Site Location', row.siteLocation], ['Generator Owner', row.generatorOwnerName],
@@ -136,7 +136,7 @@ function DispatchCard({ row, index, onEdit, onDelete }) {
     ...currencyFields.map(([label, key]) => [label, money(row[key])]),
     ['Created By', row.creatorName], ['Dispatch ID', row.dispatchId]
   ]
-  return <article className="dispatch-mobile-card">
+  return <article className={'dispatch-mobile-card' + (highlighted ? ' dispatch-new-entry' : '')}>
     <div className="dispatch-mobile-heading">
       <strong>#{index + 1} · {row.clientName}</strong>
     </div>
@@ -155,9 +155,12 @@ export default function Dispatches() {
   const [dayStamp, setDayStamp] = useState(dateNow())
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
+  const [highlightedDispatchId, setHighlightedDispatchId] = useState(null)
   const [dialog, setDialog] = useState(null)
   const [busy, setBusy] = useState(false)
   const [fault, setFault] = useState('')
+  const [modalClosing, setModalClosing] = useState(false)
+  const closeTimer = useRef(null)
   const [pushInfo, setPushInfo] = useState({ loading: true, enabled: false, subscribed: false, error: '' })
   const query = queryString({ ...filters, page, limit: pageSize })
   const statsQuery = queryString(filters)
@@ -166,6 +169,14 @@ export default function Dispatches() {
   const today = dateNow()
   const tomorrow = addDays(today, 1)
   const dayAfter = addDays(today, 2)
+
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
+
+  useEffect(() => {
+    if (!highlightedDispatchId) return
+    const timer = setTimeout(() => setHighlightedDispatchId(null), 900)
+    return () => clearTimeout(timer)
+  }, [highlightedDispatchId])
 
   useEffect(() => {
     const refreshKarachiDay = () => {
@@ -221,6 +232,24 @@ export default function Dispatches() {
     setPage(1)
   }
 
+  function closeDialog(afterClose) {
+    if (closeTimer.current) return
+    setModalClosing(true)
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null
+      setModalClosing(false)
+      setDialog(null)
+      afterClose?.()
+    }, 180)
+  }
+
+  function closePreview() {
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    closeTimer.current = null
+    setModalClosing(false)
+    setDialog(null)
+  }
+
   function resetFilters() {
     setFilters({
       date: today, dateFrom: '', dateTo: '', year: '', month: '', search: '',
@@ -271,7 +300,7 @@ export default function Dispatches() {
     setFault('')
     try {
       await api.delete('/dispatches/' + dialog.row._id)
-      setDialog(null)
+      closeDialog()
       setRevision(value => value + 1)
       toast.success('Dispatch deleted.')
     } catch (error) {
@@ -281,10 +310,12 @@ export default function Dispatches() {
     }
   }
 
-  function saved() {
-    setDialog(null)
-    setRevision(value => value + 1)
-    toast.success('Dispatch saved.')
+  function saved(row) {
+    closeDialog(() => {
+      if (!dialog?.row && row?._id) setHighlightedDispatchId(row._id)
+      setRevision(value => value + 1)
+      toast.success('Dispatch saved.')
+    })
   }
 
   async function toggleNotifications() {
@@ -328,9 +359,9 @@ export default function Dispatches() {
       : filters.dateFrom || filters.dateTo ? 'range' : filters.month || filters.year ? 'month' : 'all'
   const statsData = stats.data || {}
   const cards = [
-    { label: "Today's Dispatch", value: statsData.today || 0, icon: CalendarDays, select: () => chooseDateMode('today') },
-    { label: "Tomorrow's Dispatch", value: statsData.tomorrow || 0, icon: CalendarClock, select: () => chooseDateMode('tomorrow') },
-    { label: 'Day After Tomorrow', value: statsData.dayAfterTomorrow || 0, icon: CalendarClock, select: () => chooseDateMode('dayAfter') }
+    { mode: 'today', label: "Today's Dispatch", value: statsData.today || 0, icon: CalendarDays, select: () => chooseDateMode('today') },
+    { mode: 'tomorrow', label: "Tomorrow's Dispatch", value: statsData.tomorrow || 0, icon: CalendarClock, select: () => chooseDateMode('tomorrow') },
+    { mode: 'dayAfter', label: 'Day After Tomorrow', value: statsData.dayAfterTomorrow || 0, icon: CalendarClock, select: () => chooseDateMode('dayAfter') }
   ]
   const year = Number(dateNow().slice(0, 4))
 
@@ -341,9 +372,9 @@ export default function Dispatches() {
     </header>
 
     <section className="dispatch-stats" aria-label="Dispatch statistics">
-      {cards.map(card => <button key={card.label} className="dispatch-stat card" onClick={card.select}>
+      {cards.map(card => <button key={card.label} className={'dispatch-stat card' + (filterDateMode === card.mode ? ' is-active' : '')} onClick={card.select}>
         <span className="dispatch-stat-icon"><card.icon size={18} /></span>
-        <span><strong>{card.value}</strong><small>{card.label}</small></span>
+        <span><strong><CountUp value={card.value} /></strong><small>{card.label}</small></span>
       </button>)}
     </section>
 
@@ -413,7 +444,8 @@ export default function Dispatches() {
               <th scope="col">Operator Name</th>{currencyFields.map(([label]) => <th scope="col" key={label}>{label}</th>)}
               <th scope="col">Created By</th><th scope="col">Action</th>
             </tr></thead>
-            <tbody>{list.data.rows.map((row, index) => <tr key={row._id}>
+            <tbody>{list.data.rows.map((row, index) => <tr key={row._id}
+              className={row._id === highlightedDispatchId ? 'dispatch-new-entry' : ''}>
               <td>{(page - 1) * pageSize + index + 1}</td><td>{row.date}</td>
               <td>{row.clientName}</td><td>{row.siteLocation}</td><td>{row.generatorOwnerName}</td><td>{row.generatorKva}</td>
               <td>{row.vehicleName || '—'}</td><td>{row.driverName || '—'}</td><td>{row.operatorName || '—'}</td>
@@ -428,6 +460,7 @@ export default function Dispatches() {
         </div>
         <div className="dispatch-mobile-list">
           {list.data.rows.map((row, index) => <DispatchCard key={row._id} row={row} index={(page - 1) * pageSize + index}
+            highlighted={row._id === highlightedDispatchId}
             onEdit={() => setDialog({ kind: 'form', row })}
             onDelete={() => { setFault(''); setDialog({ kind: 'delete', row }) }} />)}
         </div>
@@ -436,11 +469,11 @@ export default function Dispatches() {
       {stats.error && <p className="notice error" role="alert">Dispatch statistics could not load: {stats.error}</p>}
     </section>
 
-    {dialog?.kind === 'form' && <DispatchForm row={dialog.row} close={() => setDialog(null)} saved={saved} />}
-    {dialog?.kind === 'delete' && <ConfirmDialog title="Delete dispatch" close={() => setDialog(null)} confirm={removeDispatch} busy={busy} error={fault}>
+    {dialog?.kind === 'form' && <DispatchForm row={dialog.row} close={closeDialog} saved={saved} closing={modalClosing} />}
+    {dialog?.kind === 'delete' && <ConfirmDialog title="Delete dispatch" close={closeDialog} confirm={removeDispatch} busy={busy} error={fault} closing={modalClosing}>
       <p>Delete dispatch <strong>{dialog.row.dispatchId}</strong> for {dialog.row.clientName}? This cannot be undone.</p>
     </ConfirmDialog>}
-    {dialog?.kind === 'report' && <Modal title={dialog.title} close={() => setDialog(null)} wide>
+    {dialog?.kind === 'report' && <Modal title={dialog.title} close={closePreview} wide animate={false}>
       <div className="modal-content"><PDFPreview tools filename="daily-dispatch-report" url={dialog.url} /></div>
     </Modal>}
   </>

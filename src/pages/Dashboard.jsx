@@ -26,6 +26,8 @@ export default function Dashboard() {
   const gen = data?.generators || {}
   const bills = data?.bills || {}
   const dispatches = data?.dispatches || {}
+  const reducedMotion = typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const cards = [
     { label: 'Total generators', value: gen.total, icon: Gauge, selection: { key: 'generators-all', title: 'Total generators', type: 'generators', filters: {} } },
     { label: 'Monthly rental', value: gen.Monthly, icon: Calendar, selection: { key: 'generators-monthly', title: 'Monthly rental generators', type: 'generators', filters: { status: 'Monthly' } } },
@@ -77,13 +79,15 @@ export default function Dashboard() {
               <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11 }} />
               <YAxis width={55} axisLine={false} tickLine={false} tick={{ fontSize: 11 }} tickFormatter={number => new Intl.NumberFormat('en', { notation: 'compact' }).format(number)} />
               <Tooltip formatter={value => [money(value), 'Expenses']} />
-              <Bar dataKey="total" fill="#ff941f" radius={[4,4,0,0]} maxBarSize={34} />
+              <Bar dataKey="total" fill="#ff941f" radius={[4,4,0,0]} maxBarSize={34}
+                isAnimationActive={!reducedMotion} animationDuration={220} />
             </BarChart>
           </ResponsiveContainer>
         </div></section>
         <section className="card panel"><h2>Generator status</h2>
           <div className="donut">
-            {gen.total > 0 ? <ResponsiveContainer width="100%" height="100%" minWidth={1}><PieChart><Pie data={distribution} dataKey="value" nameKey="name" innerRadius={48} outerRadius={70} stroke="none">
+            {gen.total > 0 ? <ResponsiveContainer width="100%" height="100%" minWidth={1}><PieChart><Pie data={distribution} dataKey="value" nameKey="name" innerRadius={48} outerRadius={70} stroke="none"
+              isAnimationActive={!reducedMotion} animationDuration={220}>
               {distribution.map(item => <Cell key={item.name} fill={item.color} />)}
             </Pie><Tooltip /></PieChart></ResponsiveContainer> : <div className="empty small-empty">No generators recorded</div>}
           </div>
